@@ -5,7 +5,8 @@ import yaml
 import random
 import hashlib
 import requests
-from datetime import datetime, date
+from calendar import monthrange
+from datetime import datetime, date, timedelta
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).parent
@@ -34,20 +35,21 @@ def load_config():
 
 
 def compute_uptime(birthdate_str):
-    bd = datetime.strptime(birthdate_str, "%Y-%m-%d").date()
+    birthdate = datetime.strptime(birthdate_str, "%Y-%m-%d").date()
     today = date.today()
-    years = today.year - bd.year
-    months = today.month - bd.month
-    days = today.day - bd.day
-    if days < 0:
-        months -= 1
-        from calendar import monthrange
-        pm = today.month - 1 or 12
-        py = today.year if today.month > 1 else today.year - 1
-        days += monthrange(py, pm)[1]
-    if months < 0:
-        years -= 1
-        months += 12
+
+    def anniversary(year, month):
+        return date(year, month, min(birthdate.day, monthrange(year, month)[1]))
+
+    completed_months = (today.year - birthdate.year) * 12 + today.month - birthdate.month
+    last_anniversary = anniversary(today.year, today.month)
+    if last_anniversary > today:
+        completed_months -= 1
+        previous_month = today.replace(day=1) - timedelta(days=1)
+        last_anniversary = anniversary(previous_month.year, previous_month.month)
+
+    years, months = divmod(completed_months, 12)
+    days = (today - last_anniversary).days
     return f"{years} years {months} months {days} days"
 
 
