@@ -8,6 +8,7 @@ import requests
 from calendar import monthrange
 from datetime import datetime, date, timedelta
 from pathlib import Path
+from time import sleep
 
 SCRIPT_DIR = Path(__file__).parent
 ROOT_DIR = SCRIPT_DIR.parent
@@ -67,7 +68,6 @@ query($login: String!) {
     followers { totalCount }
     contributionsCollection {
       totalCommitContributions
-      restrictedContributionsCount
       contributionCalendar { totalContributions }
     }
   }
@@ -96,7 +96,7 @@ def fetch_github_stats(username, token):
             "repos": repos["totalCount"],
             "stars": sum(n["stargazerCount"] for n in repos["nodes"]),
             "followers": user["followers"]["totalCount"],
-            "commits": cc["totalCommitContributions"] + cc["restrictedContributionsCount"],
+            "visible_commits": cc["totalCommitContributions"],
             "contributions": cc["contributionCalendar"]["totalContributions"],
         }
     except Exception as e:
@@ -121,42 +121,44 @@ def fetch_loc_stats(username, token, cache_file):
         while True:
             r = requests.get(f"https://api.github.com/users/{username}/repos?per_page=100&page={page}&type=owner",
                              headers=headers, timeout=30)
-            if r.status_code != 200:
-                print(f"WARN: Fetch repos failed with {r.status_code}")
+            r.raise_for_status()
+            batch = r.json()
+            if not batch:
                 break
-            if not r.json():
-                break
-            repos.extend(r.json())
+            repos.extend(batch)
             page += 1
-            
-        if not repos and page == 1:
-            print("WARN: No repos fetched, returning cached LOC")
-            return cache.get("total", 0), cache.get("additions", 0), cache.get("deletions", 0)
 
-        repo_cache = cache.get("repos", {})
+        previous_stats = cache.get("repos", {})
+        repo_cache = {}
         total_add = total_del = 0
         for repo in repos:
-            if repo.get("fork"):
+            if repo.get("fork") or repo.get("private"):
                 continue
             fn = repo["full_name"]
-            if fn in repo_cache:
-                total_add += repo_cache[fn].get("additions", 0)
-                total_del += repo_cache[fn].get("deletions", 0)
-                continue
+            endpoint = f"https://api.github.com/repos/{fn}/stats/contributors"
+            repo_stats = previous_stats.get(fn, {})
             try:
-                r = requests.get(f"https://api.github.com/repos/{fn}/stats/contributors",
-                                 headers=headers, timeout=30)
-                if r.status_code == 200 and r.json():
-                    for c in r.json():
-                        if c.get("author", {}).get("login", "").lower() == username.lower():
-                            a = sum(w.get("a", 0) for w in c.get("weeks", []))
-                            d = sum(w.get("d", 0) for w in c.get("weeks", []))
-                            total_add += a
-                            total_del += d
-                            repo_cache[fn] = {"additions": a, "deletions": d}
-                            break
-            except Exception:
-                continue
+                r = requests.get(endpoint, headers=headers, timeout=30)
+                # GitHub may need time to calculate statistics after a push.
+                if r.status_code == 202:
+                    sleep(3)
+                    r = requests.get(endpoint, headers=headers, timeout=30)
+                if r.status_code == 200:
+                    weeks = next((c["weeks"] for c in r.json()
+                                  if (c.get("author") or {}).get("login", "").lower() == username.lower()), [])
+                    repo_stats = {"additions": sum(w["a"] for w in weeks),
+                                  "deletions": sum(w["d"] for w in weeks)}
+                elif r.status_code != 204:
+                    print(f"WARN: Contributor statistics for {fn} returned {r.status_code}")
+                else:
+                    repo_stats = {"additions": 0, "deletions": 0}
+            except (requests.RequestException, ValueError, KeyError) as e:
+                print(f"WARN: Contributor statistics for {fn} unavailable: {e}")
+
+            if repo_stats:
+                repo_cache[fn] = repo_stats
+                total_add += repo_stats["additions"]
+                total_del += repo_stats["deletions"]
 
         total = total_add + total_del
         cache.update({"total": total, "additions": total_add, "deletions": total_del,
@@ -365,7 +367,7 @@ def generate_svg(config, stats, loc_stats, art_list, theme="dark"):
     repos = s.get("repos", 0)
     stars = s.get("stars", 0)
     followers = s.get("followers", 0)
-    commits = s.get("commits", 0)
+    commits = s.get("visible_commits")
     contribs = s.get("contributions", 0)
     loc_total, loc_add, loc_del = loc_stats
 
@@ -506,17 +508,17 @@ def generate_svg(config, stats, loc_stats, art_list, theme="dark"):
     if config.get("discord"): field("Discord", config["discord"])
     spacer()
     
-    field("Packages", f"{fmt(repos)} open repositories")
-    field("Commits", fmt(commits))
-    field("Stars", fmt(stars))
+    field("Repositories", f"{fmt(repos)} public")
+    field("Visible commits (past year)", fmt(commits) if commits is not None else "—")
+    field("Stars received", fmt(stars))
     field("Followers", fmt(followers))
-    field("Contributions", fmt(contribs))
+    field("Contributions (past year)", fmt(contribs))
 
     # LOC with colored +/- 
     y = PAD_TOP + li * LINE_HEIGHT
     info.append(
         f'    <text x="{RIGHT_START_X}" y="{y}">'
-        f'<tspan class="label">Lines of code: </tspan>'
+        f'<tspan class="label">Lines changed: </tspan>'
         f'<tspan fill="{C["fg"]}" class="val">{fmt(loc_total)}</tspan>'
         f'<tspan fill="{C["dim"]}" class="val"> (</tspan>'
         f'<tspan fill="{C["green"]}" class="val">{fmt(loc_add)}++</tspan>'
@@ -596,7 +598,7 @@ def main():
         stats = json.loads(cache_path.read_text())
         print("[*] Using cached stats")
     else:
-        stats = {"repos": 0, "stars": 0, "followers": 0, "commits": 0, "contributions": 0}
+        stats = {"repos": 0, "stars": 0, "followers": 0, "contributions": 0}
 
     loc_stats = fetch_loc_stats(api_user, token, config.get("loc_cache_file", ".loc-cache.json"))
     print(f"[*] LOC: total={loc_stats[0]}, add={loc_stats[1]}, del={loc_stats[2]}")
