@@ -6,7 +6,7 @@ import random
 import hashlib
 import requests
 from calendar import monthrange
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
 from pathlib import Path
 from time import sleep
 
@@ -66,7 +66,15 @@ query($login: String!) {
       nodes { stargazerCount }
     }
     followers { totalCount }
-    contributionsCollection {
+    contributionsCollection { contributionYears }
+  }
+}
+"""
+
+CONTRIBUTIONS_QUERY = """
+query($login: String!, $from: DateTime!, $to: DateTime!) {
+  user(login: $login) {
+    contributionsCollection(from: $from, to: $to) {
       totalCommitContributions
       contributionCalendar { totalContributions }
     }
@@ -75,29 +83,41 @@ query($login: String!) {
 """
 
 
+def query_github_user(query, variables, headers):
+    response = requests.post(GRAPHQL_URL, json={"query": query, "variables": variables},
+                             headers=headers, timeout=30)
+    response.raise_for_status()
+    data = response.json()
+    if data.get("errors"):
+        raise ValueError(f"GraphQL errors: {data['errors']}")
+    return data["data"]["user"]
+
+
 def fetch_github_stats(username, token):
     if not token:
         print("WARN: No GITHUB_TOKEN, using fallback stats")
         return None
     headers = {"Authorization": f"bearer {token}", "Content-Type": "application/json"}
     try:
-        resp = requests.post(GRAPHQL_URL,
-                             json={"query": STATS_QUERY, "variables": {"login": username}},
-                             headers=headers, timeout=30)
-        resp.raise_for_status()
-        data = resp.json()
-        if "errors" in data:
-            print(f"WARN: GraphQL errors: {data['errors']}")
-            return None
-        user = data["data"]["user"]
+        user = query_github_user(STATS_QUERY, {"login": username}, headers)
         repos = user["repositories"]
-        cc = user["contributionsCollection"]
+        years = user["contributionsCollection"]["contributionYears"]
+        today = datetime.now(timezone.utc).date()
+        visible_commits = contributions = 0
+        for year in years:
+            last_day = min(date(year, 12, 31), today)
+            variables = {"login": username, "from": f"{year}-01-01T00:00:00Z",
+                         "to": f"{last_day.isoformat()}T23:59:59Z"}
+            collection = query_github_user(CONTRIBUTIONS_QUERY, variables, headers)["contributionsCollection"]
+            visible_commits += collection["totalCommitContributions"]
+            contributions += collection["contributionCalendar"]["totalContributions"]
+
         return {
             "repos": repos["totalCount"],
             "stars": sum(n["stargazerCount"] for n in repos["nodes"]),
             "followers": user["followers"]["totalCount"],
-            "visible_commits": cc["totalCommitContributions"],
-            "contributions": cc["contributionCalendar"]["totalContributions"],
+            "visible_commits_all_time": visible_commits,
+            "contributions_all_time": contributions,
         }
     except Exception as e:
         print(f"WARN: GitHub API failed: {e}")
@@ -367,8 +387,8 @@ def generate_svg(config, stats, loc_stats, art_list, theme="dark"):
     repos = s.get("repos", 0)
     stars = s.get("stars", 0)
     followers = s.get("followers", 0)
-    commits = s.get("visible_commits")
-    contribs = s.get("contributions", 0)
+    commits = s.get("visible_commits_all_time")
+    contribs = s.get("contributions_all_time")
     loc_total, loc_add, loc_del = loc_stats
 
     def fmt(n):
@@ -509,10 +529,10 @@ def generate_svg(config, stats, loc_stats, art_list, theme="dark"):
     spacer()
     
     field("Repositories", f"{fmt(repos)} public")
-    field("Visible commits (past year)", fmt(commits) if commits is not None else "—")
+    field("Visible commits", fmt(commits) if commits is not None else "—")
     field("Stars received", fmt(stars))
     field("Followers", fmt(followers))
-    field("Contributions (past year)", fmt(contribs))
+    field("Contributions", fmt(contribs) if contribs is not None else "—")
 
     # LOC with colored +/- 
     y = PAD_TOP + li * LINE_HEIGHT
@@ -598,7 +618,7 @@ def main():
         stats = json.loads(cache_path.read_text())
         print("[*] Using cached stats")
     else:
-        stats = {"repos": 0, "stars": 0, "followers": 0, "contributions": 0}
+        stats = {"repos": 0, "stars": 0, "followers": 0}
 
     loc_stats = fetch_loc_stats(api_user, token, config.get("loc_cache_file", ".loc-cache.json"))
     print(f"[*] LOC: total={loc_stats[0]}, add={loc_stats[1]}, del={loc_stats[2]}")
