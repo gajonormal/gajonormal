@@ -2492,11 +2492,11 @@
     <text x="604.0" y="358"><tspan class="label">LinkedIn: </tspan><tspan fill="#24292f" class="val">bernardo-maia-bpm</tspan></text>
     <text x="604.0" y="380"><tspan class="label">Discord: </tspan><tspan fill="#24292f" class="val">gajonormal</tspan></text>
     <text x="604.0" y="424"><tspan class="label">Repositories: </tspan><tspan fill="#24292f" class="val">9 public</tspan></text>
-    <text x="604.0" y="446"><tspan class="label">Visible commits (past year): </tspan><tspan fill="#24292f" class="val">122</tspan></text>
+    <text x="604.0" y="446"><tspan class="label">Visible commits: </tspan><tspan fill="#24292f" class="val">123</tspan></text>
     <text x="604.0" y="468"><tspan class="label">Stars received: </tspan><tspan fill="#24292f" class="val">0</tspan></text>
     <text x="604.0" y="490"><tspan class="label">Followers: </tspan><tspan fill="#24292f" class="val">0</tspan></text>
-    <text x="604.0" y="512"><tspan class="label">Contributions (past year): </tspan><tspan fill="#24292f" class="val">456</tspan></text>
-    <text x="604.0" y="534"><tspan class="label">Lines changed: </tspan><tspan fill="#24292f" class="val">212.4K</tspan><tspan fill="#57606a" class="val"> (</tspan><tspan fill="#1a7f37" class="val">199.4K++</tspan><tspan fill="#57606a" class="val">, </tspan><tspan fill="#cf222e" class="val">13.0K--</tspan><tspan fill="#57606a" class="val">)</tspan></text>
+    <text x="604.0" y="512"><tspan class="label">Contributions: </tspan><tspan fill="#24292f" class="val">555</tspan></text>
+    <text x="604.0" y="534"><tspan class="label">Lines changed: </tspan><tspan fill="#24292f" class="val">212.5K</tspan><tspan fill="#57606a" class="val"> (</tspan><tspan fill="#1a7f37" class="val">199.4K++</tspan><tspan fill="#57606a" class="val">, </tspan><tspan fill="#cf222e" class="val">13.1K--</tspan><tspan fill="#57606a" class="val">)</tspan></text>
     <text x="604.0" y="578"><tspan class="label">Shell: </tspan><tspan fill="#24292f" class="val">zsh</tspan></text>
   </g>
 
